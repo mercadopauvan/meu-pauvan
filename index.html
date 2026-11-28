@@ -597,45 +597,59 @@ function gFech(){
     var br=$('fReabrir');if(br)br.onclick=function(){if(!confirm('Reabrir '+mesNome(mes)+'?'))return;api({acao:'pontoReabrir',mes:mes}).then(function(x){if(!x.ok)throw x.erro;toast('Mês reaberto');gFech();}).catch(erro);};
   }).catch(erro);
 }
-// ----- FOLHA DO MÊS (v124, Celio 27/11/2026): valores para o escritório (só gestão) -----
+// ----- FOLHA DO MÊS (v124, Celio 27/11/2026; v126 28/11: quebra de caixa e gratificação automática): valores para o escritório (só gestão) -----
 function nomeBonito(n){return String(n||'').toLowerCase().replace(/(^|\s)\S/g,function(c){return c.toUpperCase();}).replace(/ (Dos|Das|Da|De|Do|E) /g,function(x){return x.toLowerCase();});}
 function folhaGanha(x){return !(+x.atrasos)&&!(+x.faltasDia);}
 function folhaMot(x){var a=+x.atrasos||0,f=+x.faltasDia||0,m=[];if(a)m.push(a+(a>1?' atrasos':' atraso'));if(f)m.push(f+(f>1?' faltas':' falta'));return m.join(' e ');}
+function r2(n){return Math.round(n*100)/100;}
+function brl(n){return (+n||0).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
+// conta da folha: hora extra com o adicional da CCT (60%), DSR sobre as horas extras e a gratificação que completa o salário garantido
+function folhaConta(x,c){
+  c=c||{};var base=rsN(x.base),p=String(x.horasExtras||'0:00').split(':'),hm=(+p[0]||0)+(+p[1]||0)/60;
+  var vh=c.divisor?base/c.divisor:0,he=x.extra==='COM'?r2(hm*vh*(1+(+c.pctHE||0))):0,dsr=he&&c.diasUteis?r2(he/c.diasUteis*c.diasDescanso):0;
+  var com=r2(base+he+dsr),fixo=x.bruto&&x.bruto!=='COMERCIAL'?rsN(x.bruto):0;
+  var cargos=String(c.cargosQuebra||'').toUpperCase().split(',').map(function(s){return s.trim();}).filter(Boolean);
+  var temQ=cargos.some(function(k){return String(x.cargo||'').toUpperCase().indexOf(k)>=0;});
+  return {vh:vh,he:he,dsr:dsr,com:com,fixo:fixo,sug:fixo&&x.extra==='COM'?Math.max(0,r2(fixo-com)):null,quebra:temQ?r2((+c.piso||0)*(+c.pctQuebra||0)):null};
+}
+function folhaAuto(x,k,ct){var v=k==='grat'?ct.sug:ct.quebra;return (v==null||x[k])?'':brl(v);}
 function gFolha(){
   var mes=S.folhaMes||mesAnt(mesAtual());
   apiTela({acao:'pontoFolha',mes:mes},function(r){
     if(!r.ok)throw r.erro;
-    var fe=!!r.fechado,des=function(x){return String(x.situacao||'').toUpperCase()==='DESLIGADO';};
+    var c=r.calc||{},fe=!!r.fechado,des=function(x){return String(x.situacao||'').toUpperCase()==='DESLIGADO';};
     var com=r.itens.filter(function(x){return x.carteira==='COM';}).length,sem=r.itens.filter(function(x){return x.carteira==='SEM';}).length,gan=r.itens.filter(folhaGanha).length;
-    var h=topoCel('Folha do mês','')+'<div class="topo"><div><h1>Folha do mês</h1><div class="sub">'+(fe?'Mês fechado em '+esc(r.fechado.em)+' por '+esc(r.fechado.por)+': os valores do mês estão travados (reabra no Fechamento do mês para mudar).':'Valores para o escritório. Toque no nome para mudar o cadastro (salário, hora extra, carteira). Horas extras e bônus pontualidade vêm do ponto; aqui você lança só gratificação, abate, bonificação e consumo/vale.')+'</div></div><label style="width:200px">Mês<select id="flMes">'+opMeses(mes)+'</select></label></div>';
-    h+='<div class="linha">'+[['Funcionários',r.itens.length],['Com carteira (holerite)',com],['Sem carteira (recibo)',sem],['Bônus pontualidade',gan+' · '+rs(rsN(r.valorBonus)*gan)]].map(function(c){return '<div class="card" style="padding:10px 14px;min-width:150px"><div class="sub">'+c[0]+'</div><b style="font-size:18px">'+c[1]+'</b></div>';}).join('')+'</div>';
-    h+='<div class="tw"><table><thead><tr><th>Funcionário</th><th class="n">Início</th><th class="n">Salário bruto</th><th>Hora extra</th><th>Carteira</th><th>Pontualidade</th><th class="n">Gratificação</th><th class="n">Abate</th><th class="n">Bonificação</th><th class="n">Consumo / vale</th></tr></thead><tbody>'+r.itens.map(function(x){
-      var falta=!x.bruto||!x.extra||!x.carteira;
+    var h=topoCel('Folha do mês','')+'<div class="topo"><div><h1>Folha do mês</h1><div class="sub">'+(fe?'Mês fechado em '+esc(r.fechado.em)+' por '+esc(r.fechado.por)+': os valores do mês estão travados (reabra no Fechamento do mês para mudar).':'Valores para o escritório. Toque no nome para mudar o cadastro (salário, hora extra, carteira). Horas extras e bônus pontualidade vêm do ponto. <b style="color:#1d6fd8">Em azul</b> = calculado sozinho (gratificação e quebra de caixa); se você digitar outro valor, vale o seu.')+'</div></div><label style="width:200px">Mês<select id="flMes">'+opMeses(mes)+'</select></label></div>';
+    h+='<div class="linha">'+[['Funcionários',r.itens.length],['Com carteira (holerite)',com],['Sem carteira (recibo)',sem],['Bônus pontualidade',gan+' · '+rs(rsN(r.valorBonus)*gan)]].map(function(k){return '<div class="card" style="padding:10px 14px;min-width:150px"><div class="sub">'+k[0]+'</div><b style="font-size:18px">'+k[1]+'</b></div>';}).join('')+'</div>';
+    h+='<div class="tw"><table><thead><tr><th>Funcionário</th><th class="n">Início</th><th class="n">Salário</th><th>Hora extra</th><th>Carteira</th><th>Pontualidade</th><th class="n">Gratificação</th><th class="n">Quebra de caixa</th><th class="n">Abate</th><th class="n">Bonificação</th><th class="n">Consumo / vale</th></tr></thead><tbody>'+r.itens.map(function(x){
+      var ct=folhaConta(x,c),falta=!x.bruto||!x.extra||!x.carteira;
       var tag=(des(x)?' <span class="pill mute">desligado'+(x.desligamento?' '+esc(String(x.desligamento).slice(0,5)):'')+'</span>':'')+(falta?' <span class="pill warn">completar cadastro</span>':'');
-      var br=x.bruto==='COMERCIAL'?'<span class="pill mute">Comercial</span>':(x.bruto?rs(x.bruto):'<span class="pill warn">?</span>');
-      var ex=x.extra==='COM'?'<span class="pill ok">Com</span> <b>'+esc(x.horasExtras)+'</b>':(x.extra==='SEM'?'<span class="pill mute">Sem</span>':'<span class="pill warn">?</span>');
+      var br=x.bruto==='COMERCIAL'?'<span class="pill mute">Comercial</span>':(!x.bruto?'<span class="pill warn">?</span>':(x.extra==='COM'?'<span class="sub" style="display:inline">mín.</span> '+rs(x.bruto):rs(x.bruto)+' <span class="sub" style="display:inline">fixo</span>'));
+      var ex=x.extra==='COM'?'<span class="pill ok">Com</span> <b>'+esc(x.horasExtras)+'</b>'+(ct.he?'<div class="sub">R$ '+brl(ct.he)+' + DSR R$ '+brl(ct.dsr)+'</div>':''):(x.extra==='SEM'?'<span class="pill mute">Sem</span>':'<span class="pill warn">?</span>');
       var ca=x.carteira==='COM'?'<span class="pill ok">Com</span>':(x.carteira==='SEM'?'<span class="pill warn">Sem · recibo</span>':'<span class="pill warn">?</span>');
       var bo=folhaGanha(x)?'<span class="pill ok">⭐ '+rs(r.valorBonus)+'</span>':'<span class="pill bad" title="'+esc(folhaMot(x))+'">Perdeu</span>';
-      function cel(k){return '<td class="n"><input data-c="'+x.codigo+'" data-k="'+k+'" inputmode="decimal" value="'+esc(x[k])+'" placeholder="—" style="width:96px;text-align:right"'+(fe?' disabled':'')+'></td>';}
-      return '<tr><td data-cad="'+x.codigo+'" style="cursor:pointer;white-space:nowrap"><b>'+esc(nomeBonito(x.nome))+'</b>'+tag+'</td><td class="n">'+esc(x.admissao||'—')+'</td><td class="n" style="white-space:nowrap">'+br+'</td><td style="white-space:nowrap">'+ex+'</td><td style="white-space:nowrap">'+ca+'</td><td style="white-space:nowrap">'+bo+'</td>'+cel('grat')+cel('abate')+cel('bonif')+cel('consumo')+'</tr>';
+      function cel(k,tit){var au=(k==='grat'||k==='quebra')?folhaAuto(x,k,ct):'',v=x[k]||au;return '<td class="n"><input data-c="'+x.codigo+'" data-k="'+k+'" data-auto="'+au+'" inputmode="decimal" value="'+esc(v)+'" placeholder="—"'+(tit?' title="'+esc(tit)+'"':'')+' style="width:96px;text-align:right'+(au&&!x[k]?';color:#1d6fd8;font-weight:600':'')+'"'+(fe?' disabled':'')+'></td>';}
+      var tg=ct.sug!=null?'Garantido R$ '+brl(ct.fixo)+' − comercial R$ '+brl(ct.com)+' (base R$ '+brl(rsN(x.base))+' + horas extras R$ '+brl(ct.he)+' + DSR R$ '+brl(ct.dsr)+')':'';
+      return '<tr><td data-cad="'+x.codigo+'" style="cursor:pointer;white-space:nowrap"><b>'+esc(nomeBonito(x.nome))+'</b>'+tag+'</td><td class="n">'+esc(x.admissao||'—')+'</td><td class="n" style="white-space:nowrap">'+br+'</td><td style="white-space:nowrap">'+ex+'</td><td style="white-space:nowrap">'+ca+'</td><td style="white-space:nowrap">'+bo+'</td>'+cel('grat',tg)+cel('quebra','')+cel('abate')+cel('bonif')+cel('consumo')+'</tr>';
     }).join('')+'</tbody></table></div>';
     h+='<div class="linha">'+(fe?'':'<button class="btn pri" id="flSalvar">Salvar valores do mês</button><button class="btn" id="flCopiar">Copiar gratificações do mês anterior</button>')+'<button class="btn" id="flXlsx">⬇ Planilha para o escritório</button></div>';
-    h+='<div class="sub">O salário base vai no arquivo do escritório. Quem é "Sem carteira" sai com o CPF para o escritório gerar o recibo. Só a gestão (Celio, Ana Paula e Amanda) vê esta tela.</div>';
+    h+='<div class="sub">Conta da gratificação (quem tem salário mínimo garantido e hora extra): garantido − (salário base + horas extras com '+Math.round((+c.pctHE||0)*100)+'% + DSR sobre as horas extras). Hora = salário base ÷ '+(c.divisor||220)+'. DSR do mês: horas extras ÷ '+(c.diasUteis||0)+' dias úteis × '+(c.diasDescanso||0)+' domingos e feriados. Quebra de caixa = '+Math.round((+c.pctQuebra||0)*100)+'% do piso (R$ '+brl(c.piso)+') para caixa e atendente de delivery. Conta de conferência: o valor oficial é o do escritório. Só a gestão (Celio, Ana Paula e Amanda) vê esta tela.</div>';
     $('gMain').innerHTML=h;
     $('flMes').onchange=function(){S.folhaMes=this.value;gFolha();};
     $('gMain').querySelectorAll('[data-cad]').forEach(function(td){td.onclick=function(){folhaCadModal(r.itens.filter(function(x){return x.codigo===td.dataset.cad;})[0],mes);};});
+    $('gMain').querySelectorAll('input[data-auto]').forEach(function(i){i.oninput=function(){var a=i.dataset.auto;i.style.color=a&&i.value.trim()===a?'#1d6fd8':'';i.style.fontWeight=a&&i.value.trim()===a?'600':'';};});
     var bs=$('flSalvar');if(bs)bs.onclick=function(){
-      var it=[];r.itens.forEach(function(x){var v={},mud=false;['grat','abate','bonif','consumo'].forEach(function(k){var i=$('gMain').querySelector('input[data-c="'+x.codigo+'"][data-k="'+k+'"]');v[k]=i.value.trim();if(v[k]!==String(x[k]||''))mud=true;});v.obs=x.obs||'';if(mud)it.push({codigo:x.codigo,valores:v});});
+      var it=[];r.itens.forEach(function(x){var v={},mud=false;['grat','quebra','abate','bonif','consumo'].forEach(function(k){var i=$('gMain').querySelector('input[data-c="'+x.codigo+'"][data-k="'+k+'"]'),val=i.value.trim();if(i.dataset.auto&&val===i.dataset.auto)val='';v[k]=val;if(val!==String(x[k]||''))mud=true;});v.obs=x.obs||'';if(mud)it.push({codigo:x.codigo,valores:v});});
       if(!it.length){toast('Nada mudou');return;}
       bs.disabled=true;api({acao:'pontoFolhaSalvar',mes:mes,itens:it}).then(function(z){bs.disabled=false;if(!z.ok)throw z.erro;toast(it.length+' funcionário(s) salvo(s) ✓');gFolha();}).catch(function(e){bs.disabled=false;erro(e);});
     };
-    var bc=$('flCopiar');if(bc)bc.onclick=function(){bc.disabled=true;api({acao:'pontoFolha',mes:mesAnt(mes)}).then(function(a){bc.disabled=false;if(!a.ok)throw a.erro;var n=0;a.itens.forEach(function(x){['grat','abate','bonif'].forEach(function(k){var i=$('gMain').querySelector('input[data-c="'+x.codigo+'"][data-k="'+k+'"]');if(i&&!i.value.trim()&&x[k]){i.value=x[k];n++;}});});toast(n?n+' valor(es) copiado(s) · confira e salve':'Nada para copiar do mês anterior');}).catch(function(e){bc.disabled=false;erro(e);});};
+    var bc=$('flCopiar');if(bc)bc.onclick=function(){bc.disabled=true;api({acao:'pontoFolha',mes:mesAnt(mes)}).then(function(a){bc.disabled=false;if(!a.ok)throw a.erro;var n=0;a.itens.forEach(function(x){['grat','abate','bonif'].forEach(function(k){var i=$('gMain').querySelector('input[data-c="'+x.codigo+'"][data-k="'+k+'"]');if(i&&(!i.value.trim()||(i.dataset.auto&&i.value.trim()===i.dataset.auto))&&x[k]){i.value=x[k];i.style.color='';i.style.fontWeight='';n++;}});});toast(n?n+' valor(es) copiado(s) · confira e salve':'Nada para copiar do mês anterior');}).catch(function(e){bc.disabled=false;erro(e);});};
     $('flXlsx').onclick=function(){folhaXlsx(r,mes);};
   }).catch(erro);
 }
 function folhaCadModal(x,mes){
   var brC=x.bruto==='COMERCIAL';
-  var h='<h2>'+esc(nomeBonito(x.nome))+'</h2><div class="sub" style="margin-bottom:8px">Cadastro para a folha (vale para todos os meses).</div><div class="grade"><label>Salário base (R$)<input id="fcBase" inputmode="decimal" value="'+esc(x.base)+'" placeholder="1.639,84"></label><label>Salário bruto<select id="fcTipo"><option value="V"'+(brC?'':' selected')+'>Valor fixo combinado</option><option value="C"'+(brC?' selected':'')+'>Comercial (base + horas extras)</option></select></label><label id="fcValL">Valor fixo (R$)<input id="fcBruto" inputmode="decimal" value="'+esc(brC?'':x.bruto)+'" placeholder="0,00"></label><label>Hora extra<select id="fcExtra"><option value="">—</option><option value="COM"'+(x.extra==='COM'?' selected':'')+'>Com hora extra</option><option value="SEM"'+(x.extra==='SEM'?' selected':'')+'>Sem hora extra (valor fechado)</option></select></label><label>Carteira<select id="fcCart"><option value="">—</option><option value="COM"'+(x.carteira==='COM'?' selected':'')+'>Com carteira (holerite)</option><option value="SEM"'+(x.carteira==='SEM'?' selected':'')+'>Sem carteira (recibo)</option></select></label></div><label>Observação<input id="fcObs" value="'+esc(x.obsCad)+'"></label><button class="btn pri" id="fcSalvar">Salvar cadastro</button>';
+  var h='<h2>'+esc(nomeBonito(x.nome))+'</h2><div class="sub" style="margin-bottom:8px">Cadastro para a folha (vale para todos os meses).</div><div class="grade"><label>Salário base (R$)<input id="fcBase" inputmode="decimal" value="'+esc(x.base)+'" placeholder="1.715,00"></label><label>Salário<select id="fcTipo"><option value="V"'+(brC?'':' selected')+'>Valor combinado (fixo, ou mínimo garantido se tiver hora extra)</option><option value="C"'+(brC?' selected':'')+'>Comercial (base + horas extras)</option></select></label><label id="fcValL">Valor combinado (R$)<input id="fcBruto" inputmode="decimal" value="'+esc(brC?'':x.bruto)+'" placeholder="0,00"></label><label>Hora extra<select id="fcExtra"><option value="">—</option><option value="COM"'+(x.extra==='COM'?' selected':'')+'>Com hora extra</option><option value="SEM"'+(x.extra==='SEM'?' selected':'')+'>Sem hora extra (valor fechado)</option></select></label><label>Carteira<select id="fcCart"><option value="">—</option><option value="COM"'+(x.carteira==='COM'?' selected':'')+'>Com carteira (holerite)</option><option value="SEM"'+(x.carteira==='SEM'?' selected':'')+'>Sem carteira (recibo)</option></select></label></div><label>Observação<input id="fcObs" value="'+esc(x.obsCad)+'"></label><button class="btn pri" id="fcSalvar">Salvar cadastro</button>';
   modal(h,function(){
     function tg(){$('fcValL').style.display=$('fcTipo').value==='C'?'none':'';}tg();$('fcTipo').onchange=tg;
     $('fcSalvar').onclick=function(){var b=this,cad={base:$('fcBase').value.trim(),bruto:$('fcTipo').value==='C'?'COMERCIAL':$('fcBruto').value.trim(),extra:$('fcExtra').value,carteira:$('fcCart').value,obs:$('fcObs').value.trim()};b.disabled=true;api({acao:'pontoFolhaSalvar',mes:mes,itens:[{codigo:x.codigo,cad:cad}]}).then(function(z){b.disabled=false;if(!z.ok)throw z.erro;toast('Cadastro salvo ✓');fecharModal();gFolha();}).catch(function(e){b.disabled=false;erro(e);});};
@@ -643,14 +657,15 @@ function folhaCadModal(x,mes){
 }
 // planilha no formato da DECLARAÇÃO PAG que vai para o escritório (.xlsx; se a biblioteca não carregar, sai em CSV)
 function folhaXlsx(r,mes){
-  function num(v){return v===''||v==null?'':rsN(v);}
-  var cab=['FUNCIONÁRIO ('+mesNome(mes).toUpperCase()+')','INICIO','SALÁRIO BASE','GRATIFICAÇÃO','HORA EXTRA','VR HORAS EXTRAS','SALARIO BRUTO','PONTUALIDADE','ABATE','BONIFICAÇÃO','EXTRA','CARTEIRA','CONSUMO','OBS'];
-  var rows=[cab].concat(r.itens.map(function(x){var d=String(x.situacao||'').toUpperCase()==='DESLIGADO',ob=[];if(x.carteira==='SEM'&&x.cpf)ob.push('CPF: '+x.cpf);if(d)ob.push('DESLIGADO '+(x.desligamento||''));
-    return [x.nome,x.admissao||'',num(x.base),num(x.grat),x.extra==='COM'?x.horasExtras:'','',x.bruto==='COMERCIAL'?'COMERCIAL':num(x.bruto),folhaGanha(x)?rsN(r.valorBonus):'',num(x.abate),num(x.bonif),x.extra==='COM'?'C/EXTRA':(x.extra==='SEM'?'S/EXTRA':''),x.carteira==='COM'?'C/CARTEIRA':(x.carteira==='SEM'?'S/CARTEIRA':''),num(x.consumo),ob.join(' · ')];}));
+  var c=r.calc||{};function num(v){return v===''||v==null?'':rsN(v);}
+  var cab=['FUNCIONÁRIO ('+mesNome(mes).toUpperCase()+')','INICIO','SALÁRIO BASE','GRATIFICAÇÃO','HORA EXTRA','VR HORAS EXTRAS','DSR S/ HORAS EXTRAS','SALARIO BRUTO','PONTUALIDADE','QUEBRA DE CAIXA','ABATE','BONIFICAÇÃO','EXTRA','CARTEIRA','CONSUMO','OBS'];
+  var rows=[cab].concat(r.itens.map(function(x){var ct=folhaConta(x,c),d=String(x.situacao||'').toUpperCase()==='DESLIGADO',ob=[];if(x.carteira==='SEM'&&x.cpf)ob.push('CPF: '+x.cpf);if(d)ob.push('DESLIGADO '+(x.desligamento||''));
+    var grat=x.grat?num(x.grat):(ct.sug!=null?ct.sug:''),qb=x.quebra?num(x.quebra):(ct.quebra!=null?ct.quebra:'');
+    return [x.nome,x.admissao||'',num(x.base),grat,x.extra==='COM'?x.horasExtras:'',ct.he||'',ct.dsr||'',x.bruto==='COMERCIAL'?'COMERCIAL':num(x.bruto),folhaGanha(x)?rsN(r.valorBonus):'',qb,num(x.abate),num(x.bonif),x.extra==='COM'?'C/EXTRA':(x.extra==='SEM'?'S/EXTRA':''),x.carteira==='COM'?'C/CARTEIRA':(x.carteira==='SEM'?'S/CARTEIRA':''),num(x.consumo),ob.join(' · ')];}));
   var nome='DECLARACAO PAG '+mes.slice(5,7)+'-'+mes.slice(0,4);
   function csv(){baixar(nome+'.csv','﻿'+rows.map(function(a){return a.map(function(v){return '"'+String(v).replace(/"/g,'""')+'"';}).join(';');}).join('\r\n'));}
-  function vai(){try{var ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:36},{wch:11},{wch:13},{wch:13},{wch:11},{wch:14},{wch:14},{wch:13},{wch:10},{wch:13},{wch:10},{wch:12},{wch:11},{wch:30}];
-    for(var i=1;i<rows.length;i++)[2,3,6,7,8,9,12].forEach(function(c){var a=XLSX.utils.encode_cell({r:i,c:c});if(ws[a]&&typeof ws[a].v==='number')ws[a].z='#,##0.00';});
+  function vai(){try{var ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:36},{wch:11},{wch:13},{wch:13},{wch:11},{wch:14},{wch:14},{wch:14},{wch:13},{wch:13},{wch:10},{wch:13},{wch:10},{wch:12},{wch:11},{wch:30}];
+    for(var i=1;i<rows.length;i++)[2,3,5,6,7,8,9,10,11,14].forEach(function(k){var a=XLSX.utils.encode_cell({r:i,c:k});if(ws[a]&&typeof ws[a].v==='number')ws[a].z='#,##0.00';});
     var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Plan1');XLSX.writeFile(wb,nome+'.xlsx');toast('Planilha baixada ✓');}catch(e){csv();}}
   if(window.XLSX)return vai();
   var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=vai;s.onerror=function(){toast('Não carregou o Excel; baixei em CSV');csv();};document.head.appendChild(s);
