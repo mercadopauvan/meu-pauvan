@@ -617,6 +617,7 @@ function gFolha(){
   var mes=S.folhaMes||mesAnt(mesAtual());
   apiTela({acao:'pontoFolha',mes:mes},function(r){
     if(!r.ok)throw r.erro;
+    var fimMes=mes.replace('-','')+'31';r.itens=r.itens.filter(function(x){var d=String(x.admissao||'').split('/');return d.length<3||(d[2]+d[1]+d[0])<=fimMes;}); // quem entrou depois do mês não aparece
     var c=r.calc||{},fe=!!r.fechado,des=function(x){return String(x.situacao||'').toUpperCase()==='DESLIGADO';};
     var com=r.itens.filter(function(x){return x.carteira==='COM';}).length,sem=r.itens.filter(function(x){return x.carteira==='SEM';}).length,gan=r.itens.filter(folhaGanha).length;
     var h=topoCel('Folha do mês','')+'<div class="topo"><div><h1>Folha do mês</h1><div class="sub">'+(fe?'Mês fechado em '+esc(r.fechado.em)+' por '+esc(r.fechado.por)+': os valores do mês estão travados (reabra no Fechamento do mês para mudar).':'Valores para o escritório. Toque no nome para mudar o cadastro (salário, hora extra, carteira). Horas extras e bônus pontualidade vêm do ponto. <b style="color:#1d6fd8">Em azul</b> = calculado sozinho (gratificação e quebra de caixa); se você digitar outro valor, vale o seu.')+'</div></div><label style="width:200px">Mês<select id="flMes">'+opMeses(mes)+'</select></label></div>';
