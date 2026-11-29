@@ -297,7 +297,18 @@ $contEscuta = {
             # cervejeira: desligar / ligar o motor (regulagem em 30 graus / regulagem de antes)
             $cip = $cervIpIni
             try { $aIp = Join-Path $pasta 'cervejeira-ip.txt'; if (Test-Path $aIp) { $tIp = ([string](Get-Content $aIp -Raw)).Trim(); if ($tIp -match '^\d+\.\d+\.\d+\.\d+$') { $cip = $tIp } } } catch {}
-            if ([string]$r.cmd.op -eq 'CERV_DESLIGAR') { $fUlt = CervDesligar $cip $pasta $r.cmd } elseif ([string]$r.cmd.op -eq 'CERV_LIGAR') { $fUlt = CervLigar $cip $pasta $r.cmd } else { $fUlt = @{ id = [string]$r.cmd.id; ok = $false; erro = ('comando desconhecido: ' + $r.cmd.op) } }
+            if ([string]$r.cmd.op -eq 'CERV_DESLIGAR') { $fUlt = CervDesligar $cip $pasta $r.cmd } elseif ([string]$r.cmd.op -eq 'CERV_LIGAR') { $fUlt = CervLigar $cip $pasta $r.cmd } elseif ([string]$r.cmd.op -eq 'CERV_PROCURAR') {
+              # botão "Procurar a cervejeira na rede agora" do app
+              $cAch = $null
+              try { $cAch = ContProcurar 'CERVEJEIRA' $cip } catch { JLog ('ERRO ao procurar a cervejeira: ' + $_.Exception.Message) }
+              if ($cAch) {
+                $cMsg = 'está no IP ' + $cAch
+                if ($cAch -ne $cip) { $cMsg = 'achada no IP ' + $cAch + ' (antes ' + $cip + ')'; try { Set-Content -Path (Join-Path $pasta 'cervejeira-ip.txt') -Value $cAch -Encoding ASCII } catch {}; $cip = $cAch }
+                $fUlt = @{ id = [string]$r.cmd.id; ok = $true; msg = $cMsg }
+              } else {
+                $fUlt = @{ id = [string]$r.cmd.id; ok = $false; erro = 'não achei a cervejeira na rede (desligada ou fora do Wi-Fi?)' }
+              }
+            } else { $fUlt = @{ id = [string]$r.cmd.id; ok = $false; erro = ('comando desconhecido: ' + $r.cmd.op) } }
             JLog ('Cervejeira (' + $cip + '): ' + $r.cmd.op + ' (' + $r.cmd.quem + ') -> ' + $(if ($fUlt.ok) { 'feito ' + $fUlt.msg } else { 'ERRO ' + $fUlt.erro }))
             $null = JNuvem @{ acao = 'contFeito'; comp = 'CERV'; cmdFeito = $fUlt }
             # já manda a leitura nova (a tela mostra a regulagem e o compressor atualizados)
@@ -514,6 +525,11 @@ while ($true) {
   if (((Get-Date) - $cervConferido).TotalSeconds -ge 120) {
     $cervConferido = Get-Date
     try {
+      # se a escuta achou a cervejeira em outro IP (botão Procurar do app), passa a usar o mesmo
+      if (Test-Path $arqCervIp) {
+        $tIp = ([string](Get-Content $arqCervIp -Raw)).Trim()
+        if (($tIp -match '^\d+\.\d+\.\d+\.\d+$') -and ($tIp -ne $cervIp)) { Log ('Cervejeira: passando a usar o IP ' + $tIp + ' (antes ' + $cervIp + ')'); $cervIp = $tIp; $cervFalhas = 0 }
+      }
       $d = @{ acao = 'contLeitura'; comp = 'CERV'; versao = 1; soLeitura = 1; ip = $cervIp }
       try {
         $s = Invoke-RestMethod -Uri ('http://' + $cervIp + '/api/status') -TimeoutSec 8
