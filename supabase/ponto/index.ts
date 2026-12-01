@@ -6,7 +6,7 @@ import { criarEnv, embrulhar } from './shim.js';
 const SB = Deno.env.get('SUPABASE_URL');
 const SK = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 const AS_URL = 'https://script.google.com/macros/s/AKfycby5E_gkrNjAOsBgpYbrfJvXaKcHqMbTwH8Jb5ma_U-ThOhAFnVstqabM8bbnbJOB4DA/exec';
-let FAB = null; // o código do ponto fica na tabela ponto.codigo (dá para atualizar sem reimplantar)
+let FAB = null, FAB_MD5 = null, FAB_VISTO = 0; // o código do ponto fica na tabela ponto.codigo (confere a cada 1 min se mudou)
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 let SNAP = null, CHAVE = null;
 const SESS = new Map();
@@ -18,7 +18,9 @@ async function rpc(fn, body) {
   return t ? JSON.parse(t) : null;
 }
 async function motor() {
-  if (!FAB) { const f = await rpc('ponto_fonte', {}); FAB = new Function('env', embrulhar(f.fonte)); }
+  if (FAB && Date.now() - FAB_VISTO < 60e3) return FAB;
+  const md5 = await rpc('ponto_fonte_md5', {}); FAB_VISTO = Date.now();
+  if (!FAB || md5 !== FAB_MD5) { const f = await rpc('ponto_fonte', {}); FAB = new Function('env', embrulhar(f.fonte)); FAB_MD5 = f.md5; }
   return FAB;
 }
 async function chave() { return CHAVE || (CHAVE = await rpc('ponto_chave', { nome: 'SUPA_CHAVE' })); }
