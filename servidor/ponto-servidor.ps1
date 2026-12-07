@@ -61,10 +61,26 @@ function RelogioAudio($nome, [byte[]]$bytes) {
 # (URL_APP) e só tenta o banco de novo depois de 5 minutos. As chamadas do ponto continuam como sempre.
 $urlBanco = 'https://femgccunajvbadimfrmo.supabase.co/functions/v1/app'
 $global:bancoFora = [DateTime]::MinValue
+# v129 (07/12/2026): as batidas (pontoReceber) e o sinal de vida (pontoStatusRelogio) vão DIRETO para a função "ponto" do banco,
+# com a mesma chave (conferida pelo banco). Se o banco não responder ou der erro do servidor, usa o caminho antigo (URL_APP, que repassa
+# para o mesmo banco) e só tenta direto de novo depois de 5 minutos. Repetir batida é seguro: o banco ignora batida que já existe
+# (mesmo funcionário, dia e hora). Foto e áudio do relógio continuam pelo Apps Script (usam o Drive).
+$urlPonto = 'https://femgccunajvbadimfrmo.supabase.co/functions/v1/ponto'
+$global:pontoFora = [DateTime]::MinValue
 function Nuvem($dados) {
   $dados.chave = $cfg.CHAVE
   $json = $dados | ConvertTo-Json -Depth 6 -Compress
   $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+  if (([string]$dados.acao) -match '^ponto(Receber|StatusRelogio)$' -and (Get-Date) -gt $global:pontoFora) {
+    $motivo = ''
+    try {
+      $rp = Invoke-RestMethod -Uri $urlPonto -Method Post -ContentType 'text/plain; charset=utf-8' -Body $bytes -TimeoutSec 60
+      if ($rp -and -not (([string]$rp.erro) -match '^(ponto:|muita gente)')) { return $rp }
+      if ($rp) { $motivo = [string]$rp.erro } else { $motivo = 'resposta vazia' }
+    } catch { $motivo = $_.Exception.Message }
+    $global:pontoFora = (Get-Date).AddMinutes(5)
+    Log ('Banco do ponto não respondeu (' + $motivo + '); usando o caminho antigo por 5 min')
+  }
   if (([string]$dados.acao) -match '^cont(Leitura|Espera|Feito)$' -and (Get-Date) -gt $global:bancoFora) {
     try {
       $rb = Invoke-RestMethod -Uri $urlBanco -Method Post -ContentType 'text/plain; charset=utf-8' -Body $bytes -TimeoutSec 60
