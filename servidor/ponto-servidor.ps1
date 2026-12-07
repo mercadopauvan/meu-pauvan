@@ -56,10 +56,22 @@ function RelogioAudio($nome, [byte[]]$bytes) {
   $null = Invoke-RestMethod -Uri $u -Method Post -ContentType 'application/octet-stream' -Body $bytes -TimeoutSec 30
   $null = Relogio 'set_configuration.fcgi' @{ buzzer = @{ audio_message_authorized = 'custom' } }
 }
+# v128 (06/12/2026): as chamadas da temperatura (contLeitura / contEspera / contFeito) vão DIRETO para o banco novo (função do Supabase),
+# sem passar pelo Apps Script (que tem limite de chamadas por dia). Se o banco não responder ou mandar voltar, usa o caminho antigo
+# (URL_APP) e só tenta o banco de novo depois de 5 minutos. As chamadas do ponto continuam como sempre.
+$urlBanco = 'https://femgccunajvbadimfrmo.supabase.co/functions/v1/app'
+$global:bancoFora = [DateTime]::MinValue
 function Nuvem($dados) {
   $dados.chave = $cfg.CHAVE
   $json = $dados | ConvertTo-Json -Depth 6 -Compress
   $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+  if (([string]$dados.acao) -match '^cont(Leitura|Espera|Feito)$' -and (Get-Date) -gt $global:bancoFora) {
+    try {
+      $rb = Invoke-RestMethod -Uri $urlBanco -Method Post -ContentType 'text/plain; charset=utf-8' -Body $bytes -TimeoutSec 60
+      if ($rb -and -not $rb.voltar -and -not (([string]$rb.erro) -match '^app no Supabase')) { return $rb }
+    } catch { }
+    $global:bancoFora = (Get-Date).AddMinutes(5)
+  }
   return Invoke-RestMethod -Uri $cfg.URL_APP -Method Post -ContentType 'text/plain; charset=utf-8' -Body $bytes -TimeoutSec 60
 }
 function HoraDoRelogio {
@@ -243,10 +255,21 @@ $contEscuta = {
       if ((Get-Item $arq).Length -gt 1MB) { Move-Item $arq ($arq + '.old') -Force }
     } catch {}
   }
+  $urlBancoJ = 'https://femgccunajvbadimfrmo.supabase.co/functions/v1/app'   # v128: direto para o banco novo (ver a função Nuvem)
+  $global:bancoForaJ = [DateTime]::MinValue
   function JNuvem($dados) {
     $dados.chave = $chave
     $json = $dados | ConvertTo-Json -Depth 6 -Compress
-    return Invoke-RestMethod -Uri $url -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 90
+    $corpo = [Text.Encoding]::UTF8.GetBytes($json)
+    if (([string]$dados.acao) -match '^cont(Leitura|Espera|Feito)$' -and (Get-Date) -gt $global:bancoForaJ) {
+      try {
+        $rb = Invoke-RestMethod -Uri $urlBancoJ -Method Post -ContentType 'text/plain; charset=utf-8' -Body $corpo -TimeoutSec 90
+        if ($rb -and -not $rb.voltar -and -not (([string]$rb.erro) -match '^app no Supabase')) { return $rb }
+      } catch { }
+      $global:bancoForaJ = (Get-Date).AddMinutes(5)
+      JLog 'Banco novo não respondeu ou mandou voltar: usando o caminho antigo por 5 minutos.'
+    }
+    return Invoke-RestMethod -Uri $url -Method Post -ContentType 'text/plain; charset=utf-8' -Body $corpo -TimeoutSec 90
   }
   function JStatus {
     $s = Invoke-RestMethod -Uri ('http://' + $ip + '/api/status') -TimeoutSec 8
