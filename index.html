@@ -233,9 +233,10 @@ function $(id){return document.getElementById(id);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function toast(m,err){var t=$('toast');t.textContent=m;t.className='on'+(err?' err':'');clearTimeout(t._h);t._h=setTimeout(function(){t.className='';},2600);}
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
+var AS_URL='https://script.google.com/macros/s/AKfycby5E_gkrNjAOsBgpYbrfJvXaKcHqMbTwH8Jb5ma_U-ThOhAFnVstqabM8bbnbJOB4DA/exec'; // v130: leitura dos holerites (Drive) é feita direto no Apps Script
 function api(p){
   if(S.token&&!p.token)p.token=S.token;
-  return fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p),redirect:'follow'}).then(function(r){return r.json();}).then(function(r){
+  return fetch(p.acao==='pontoHoleriteLer'?AS_URL:API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p),redirect:'follow'}).then(function(r){return r.json();}).then(function(r){
     if(r&&r.reauth){sair(true);throw new Error('Sessão expirada, entre de novo');}
     if(r&&p.acao==='pontoEspelho'&&r.funcs)espCompleta(r); // v122
     return r;});

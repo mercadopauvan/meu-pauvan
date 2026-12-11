@@ -136,7 +136,7 @@ async function comparar(p) {
 
 async function tratar(p) {
   const acao = String(p.acao || '');
-  if (!/^ponto/.test(acao) || /^ponto(Audio|BackupFonte|Foto|HoleriteLer)/.test(acao)) return asChamar(p); // continua no Apps Script (v130: leitura dos holerites no Drive)
+  if (!/^ponto/.test(acao) || /^ponto(Audio|BackupFonte|Foto)/.test(acao)) return asChamar(p); // continua no Apps Script
   if (acao === 'pontoSupaComparar') return comparar(p);
   if (/^pontoSupa/.test(acao)) return { ok: false, erro: 'ação interna' };
   if (/^ponto(Usuario|Entrar|CriarPin)$/.test(acao)) return login(p);
