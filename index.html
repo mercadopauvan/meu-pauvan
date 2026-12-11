@@ -809,7 +809,7 @@ function gEscala(){
     if(!r.ok)throw r.erro;
     var h=topoCel('Escala de domingos','')+'<div class="topo"><div><h1>Escala de domingos e feriados</h1><div class="sub">Toque no dia para escolher quem vai trabalhar e a função de cada um. Os feriados vêm da aba FERIADOS do ponto.</div></div></div>';
     var prox=r.dias.filter(function(d){return !d.passado;}),pass=r.dias.filter(function(d){return d.passado;}).reverse();
-    function card(d){var e=ESC_EST[d.estado]||ESC_EST.VAZIO;return '<button type="button" class="row" data-dia="'+esc(d.data)+'" style="cursor:pointer;width:100%;text-align:left;font:inherit;color:inherit;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;"><div class="t"><b>'+esc(d.dia)+' '+esc(d.data.slice(0,5))+(d.feriado?' · '+esc(d.feriado):'')+'</b><span>'+(d.qtd?d.qtd+' escalado(s) · '+rs(d.total):'ninguém escalado ainda')+'</span></div><span class="pill '+e[1]+'">'+e[0]+'</span></button>';}
+    function card(d){var e=ESC_EST[d.estado]||ESC_EST.VAZIO;return '<button type="button" class="row" data-dia="'+esc(d.data)+'" style="cursor:pointer;width:100%;text-align:left;font:inherit;color:inherit;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;"><div class="t"><b>'+esc(d.dia)+' '+esc(d.data.slice(0,5))+(d.feriado?' · '+esc(d.feriado):'')+'</b><span>'+(d.qtd?d.qtd+' escalado(s) · '+rs(d.total):'ninguém escalado ainda')+(d.cand?' · '+d.cand+' candidato(s)':'')+'</span></div><span class="pill '+(d.vagas?'warn':e[1])+'">'+(d.vagas?'vagas abertas':e[0])+'</span></button>';}
     h+='<div class="grupoT">Próximos</div><div class="lista">'+(prox.length?prox.map(card).join(''):'<div class="sub">Nenhum domingo/feriado nas próximas semanas.</div>')+'</div>';
     if(pass.length)h+='<div class="grupoT" style="margin-top:14px">Já passaram</div><div class="lista">'+pass.map(card).join('')+'</div>';
     $('gMain').innerHTML=h;
@@ -825,13 +825,26 @@ function gEscalaDia(data){
     r.escalados.forEach(function(e){porCod[e.codigo]=e;(porFn[e.funcao]=porFn[e.funcao]||[]).push(e);tot+=rsN(e.diaria);});
     var h=topoCel('Escala','')+'<div class="topo"><div><button class="btn peq" onclick="escVoltar()">‹ Dias</button><h1 style="margin-top:8px">'+esc(tit)+'</h1>';
     if(r.estado==='MONTAGEM'||r.estado==='VAZIO'){
-      h+='<div class="sub">Toque no nome e escolha a função.</div></div></div>';
+      var vg={};(r.vagas||[]).forEach(function(v){vg[v.funcao]=v;});var cd={};(r.candidatos||[]).forEach(function(c){(cd[c.funcao]=cd[c.funcao]||[]).push(c);});
+      var temV=(r.vagas||[]).length||(r.candidatos||[]).length;
+      if(!temV){
+        h+='</div></div><div class="card" style="border:2px solid #F2B233;margin-top:8px"><b>📣 Deixar o pessoal escolher</b><div class="sub" style="margin:4px 0 10px">Abra vagas por função. Todo mundo recebe o aviso no celular e quem quiser se candidata. Depois você escolhe quem vai.</div><button class="btn pri" id="esVagas" style="width:100%">Abrir vagas</button></div><div class="sub" style="margin-top:10px">Ou escale direto: toque no nome e escolha a função.</div>';
+      }else{
+        h+='<span class="pill '+(r.vagasAbertas?'warn':'')+'" style="margin-top:6px">'+(r.vagasAbertas?'Vagas abertas':'Vagas fechadas')+'</span></div></div>';
+        var fns=r.funcoes.map(function(f){return f.funcao;}).filter(function(f){return vg[f]||cd[f];});
+        h+='<div class="lista" style="margin-top:8px">'+fns.map(function(f){var v=vg[f],es=porFn[f]||[],cs=cd[f]||[],n=v?v.vagas:0;
+          var pl=n?'<span class="pill '+(es.length>=n?'ok':'')+'">'+es.length+' de '+n+(es.length>=n?' ✓':'')+'</span>':'';
+          return '<div class="card"><div class="topo"><b>'+esc(fn(f))+'</b>'+pl+'</div>'+es.map(function(e){return '<div class="topo" style="padding:6px 0;border-top:1px solid var(--borda2)"><span>'+esc(e.nome)+'</span><button class="btn peq" data-cod2="'+e.codigo+'">Escalado ✓</button></div>';}).join('')+cs.map(function(c){return '<div class="topo" style="padding:6px 0;border-top:1px solid var(--borda2)"><span>'+esc(c.nome)+(c.diarista?' <span class="pill">diarista</span>':'')+'</span><button class="btn peq pri" data-esc="'+c.codigo+'" data-escfn="'+c.funcao+'">Escalar</button></div>';}).join('')+(!es.length&&!cs.length?'<div class="sub" style="padding-top:4px">Ninguém se candidatou ainda.</div>':'')+'</div>';}).join('')+'</div>';
+        h+='<div class="linha" style="margin-top:8px"><button class="btn" id="esVagas">✏️ '+(r.vagasAbertas?'Mudar vagas':'Reabrir vagas')+'</button>'+(r.vagasAbertas?'<button class="btn" id="esFechaV">🔒 Fechar vagas</button>':'')+'</div>';
+        h+='<button class="btn" id="esDireto" style="margin-top:8px;width:100%">＋ Escalar alguém direto</button><div id="esLista" style="display:none">';
+      }
       h+='<div class="chips">'+r.funcoes.filter(function(f){return porFn[f.funcao];}).map(function(f){return '<span class="chip">'+esc(fn(f.funcao))+' <b>'+porFn[f.funcao].length+'</b></span>';}).join('')+'</div>';
       h+='<input id="esBusca" placeholder="🔎 buscar nome" style="margin-top:10px">';
       var linha=function(p){var e=porCod[p.codigo];return '<button type="button" class="row" data-cod="'+p.codigo+'" data-nome="'+esc(p.nome.toUpperCase())+'" style="cursor:pointer;width:100%;text-align:left;font:inherit;color:inherit;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;'+(e?';border-color:var(--acento);border-width:2px':'')+'"><div class="t"><b>'+esc(p.nome)+'</b><span>'+esc(p.cargo||'')+'</span></div>'+(e?'<span class="pill ok">'+esc(fn(e.funcao))+' · '+rs(e.diaria)+'</span>':'<span style="font-size:22px;color:var(--mut)">＋</span>')+'</button>';};
       var fs=r.pessoas.filter(function(p){return !p.diarista;}),ds=r.pessoas.filter(function(p){return p.diarista;});
       h+='<div class="grupoT" style="margin-top:10px">Funcionários</div><div class="lista">'+fs.map(linha).join('')+'</div>';
       h+='<div class="grupoT" style="margin-top:14px">Diaristas</div><div class="lista">'+(ds.length?ds.map(linha).join(''):'<div class="sub">Nenhum diarista cadastrado (Funcionários e jornadas, perfil DIARISTA).</div>')+'</div>';
+      if(temV)h+='</div>';
       h+='<div style="height:80px"></div><div style="position:sticky;bottom:70px;z-index:5"><button class="btn pri" id="esRev" style="width:100%"'+(r.escalados.length?'':' disabled')+'>Revisar e finalizar ('+r.escalados.length+') · '+rs(tot)+'</button></div>';
     }else if(r.estado==='FINALIZADA'){
       h+='<div class="sub">Finalizada por '+esc(r.finalizadaPor)+' em '+esc(r.finalizadaEm)+(r.horario?' · '+esc(r.horario):'')+'</div></div></div>';
@@ -849,6 +862,11 @@ function gEscalaDia(data){
       $('esBusca').oninput=function(){var q=this.value.trim().toUpperCase();$('gMain').querySelectorAll('[data-cod]').forEach(function(x){x.style.display=!q||x.dataset.nome.indexOf(q)>=0?'':'none';});};
       $('gMain').querySelectorAll('[data-cod]').forEach(function(b){b.onclick=function(){escPessoaModal(r,b.dataset.cod,false);};});
       $('esRev').onclick=function(){escRevisar(r,porFn,tot);};
+      if($('esVagas'))$('esVagas').onclick=function(){escVagasModal(r);};
+      if($('esDireto'))$('esDireto').onclick=function(){$('esLista').style.display='';this.style.display='none';};
+      if($('esFechaV'))$('esFechaV').onclick=function(){var b=this;folha({titulo:'Fechar as vagas?',texto:'O dia sai da lista do pessoal. Quem já se candidatou continua aparecendo aqui.',sim:'Sim, fechar vagas',nao:'Voltar'}).then(function(ok){if(!ok)return;b.disabled=true;api({acao:'pontoEscalaFechar',data:r.data}).then(function(x){if(!x.ok)throw x.erro;toast('Vagas fechadas');gEscalaDia(r.data);}).catch(function(e){b.disabled=false;erro(e);});});};
+      $('gMain').querySelectorAll('[data-esc]').forEach(function(b){b.onclick=function(){b.disabled=true;api({acao:'pontoEscalaPor',data:r.data,codigo:b.dataset.esc,funcao:b.dataset.escfn,presenca:0}).then(function(x){if(!x.ok)throw x.erro;toast('Escalado ✓');gEscalaDia(r.data);}).catch(function(e){b.disabled=false;erro(e);});};});
+      $('gMain').querySelectorAll('[data-cod2]').forEach(function(b){b.onclick=function(){escPessoaModal(r,b.dataset.cod2,false);};});
     }else if(r.estado==='FINALIZADA'){
       var marc={};r.escalados.forEach(function(e){marc[e.linha]={presenca:e.presenca,pago:e.pago};});
       var atualTot=function(){var v=0,n=0,sm=0,pg=0;r.escalados.forEach(function(e){var m=marc[e.linha];if(m.presenca==='VEIO'){v++;sm+=rsN(e.diaria);if(m.pago)pg+=rsN(e.diaria);}if(!m.presenca)n++;});$('esTot').innerHTML='<div class="topo"><span>Vieram <b>'+v+'</b> de '+r.escalados.length+(n?' · '+n+' sem marcar':'')+'</span><b>A pagar '+rs(sm)+'</b></div><div class="sub">Já pago: '+rs(pg)+' · previsto na escala: '+rs(tot)+'</div>';};
@@ -877,6 +895,18 @@ function escPessoaModal(r,cod,extra){
     var env=function(fnc,b){var c=extra?$('epPes').value:cod;if(!c){toast('Escolha a pessoa',true);return;}if(fnc===null){}else if(!fnc){toast('Escolha a função',true);return;}b.disabled=true;api({acao:'pontoEscalaPor',data:r.data,codigo:c,funcao:fnc||'',presenca:extra?1:0}).then(function(x){if(!x.ok)throw x.erro;fecharModal();toast(fnc?'Escalado ✓':'Tirado da escala');gEscalaDia(r.data);}).catch(function(err){b.disabled=false;erro(err);});};
     $('epOk').onclick=function(){env(sel,this);};
     if($('epTirar'))$('epTirar').onclick=function(){if(!confirm('Tirar '+(p?p.nome:'')+' da escala?'))return;env(null,this);};
+  });
+}
+function escVagasModal(r){
+  var q={};(r.vagas||[]).forEach(function(v){if(v.aberta)q[v.funcao]=v.vagas;});
+  var h='<h2>Abrir vagas · '+esc(r.dia.slice(0,3))+' '+esc(r.data.slice(0,5))+'</h2><div class="sub">Quantas pessoas de cada função?</div><div id="evL">'+r.funcoes.map(function(f){return '<div class="topo" style="padding:8px 0;border-bottom:1px solid var(--borda2)"><div><b>'+esc(fn(f.funcao))+'</b><div class="sub">'+(f.valor?rs(f.valor):'sem valor')+'</div></div><div style="display:flex;align-items:center;gap:8px"><button class="btn peq" data-m="'+f.funcao+'" style="width:36px;justify-content:center">−</button><b data-q="'+f.funcao+'" style="width:20px;text-align:center;font-size:17px">'+(q[f.funcao]||0)+'</b><button class="btn peq" data-p="'+f.funcao+'" style="width:36px;justify-content:center">+</button></div></div>';}).join('')+'</div><div class="card" id="evTot" style="margin:8px 0"></div><button class="btn pri" id="evOk">📣 Abrir e avisar o pessoal</button><div class="sub">Só recebe o aviso quem já entrou no Meu Pauvan ou no app Pauvan. Mudar o número de uma função já aberta não manda aviso de novo.</div>';
+  modal(h,function(box){
+    var val={};r.funcoes.forEach(function(f){val[f.funcao]=q[f.funcao]||0;});
+    var tot=function(){var n=0,v=0;r.funcoes.forEach(function(f){n+=val[f.funcao];v+=val[f.funcao]*rsN(f.valor);box.querySelector('[data-q="'+f.funcao+'"]').textContent=val[f.funcao];});$('evTot').innerHTML='<div class="topo"><span>'+n+' vaga(s)</span><b>'+rs(v)+' previstos</b></div>';};
+    tot();
+    box.querySelectorAll('[data-m]').forEach(function(b){b.onclick=function(){var k=b.dataset.m;val[k]=Math.max(0,val[k]-1);tot();};});
+    box.querySelectorAll('[data-p]').forEach(function(b){b.onclick=function(){var k=b.dataset.p;val[k]=Math.min(20,val[k]+1);tot();};});
+    $('evOk').onclick=function(){var b=this,fs=r.funcoes.map(function(f){return {funcao:f.funcao,vagas:val[f.funcao]};});if(!fs.some(function(x){return x.vagas>0;})&&!r.vagasAbertas){toast('Escolha pelo menos uma vaga',true);return;}b.disabled=true;api({acao:'pontoEscalaAbrir',data:r.data,funcoes:fs}).then(function(x){if(!x.ok)throw x.erro;fecharModal();toast(x.avisados!=null?'Vagas abertas ✓ aviso enviado':'Vagas atualizadas ✓');gEscalaDia(r.data);}).catch(function(e){b.disabled=false;erro(e);});};
   });
 }
 function escRevisar(r,porFn,tot){
@@ -954,8 +984,8 @@ function fAbrir(t,mesma){
   }
   else if(t==='escala'){
     h=topo+'</div><div class="fCorpo">'+(r.ganhos?ganhoCartao(r.ganhos):'')+'<div><h2>Domingos e feriados</h2><div class="sub">Quer trabalhar num domingo ou feriado e ganhar a diária? Escolha o dia e a função. A gestão escolhe e você recebe o OK aqui.</div></div>';
-    if(r.escalaMeus.length)h+='<div class="grupoT">Minhas inscrições</div><div class="lista">'+r.escalaMeus.map(function(x){return '<div class="row"><div class="t"><b>'+esc(x.data)+'</b><span>'+esc(fn(x.funcao))+'</span></div>'+(x.status==='ESCALADO'?'<span class="pill ok">Escalado ✓</span>':'<span class="pill wait">Aguardando</span> <button class="btn peq" data-des="'+esc(x.data)+'">Desistir</button>')+'</div>';}).join('')+'</div>';
-    h+='<div class="grupoT">Dias abertos</div><div class="lista">'+(r.escalaAbertos.length?r.escalaAbertos.map(function(d){return '<div class="card"><b>'+esc(d.dia)+', '+esc(d.data)+'</b><div class="chips" style="margin-top:8px">'+d.funcoes.map(function(f){return '<button class="chip" data-d="'+esc(d.data)+'" data-f="'+esc(f.funcao)+'">'+esc(fn(f.funcao))+'</button>';}).join('')+'</div></div>';}).join(''):'<div class="card sub">Nenhum dia aberto agora. Quando abrir, aparece aqui.</div>')+'</div></div>';
+    if(r.escalaMeus.length)h+='<div class="grupoT">Minhas inscrições</div><div class="lista">'+r.escalaMeus.map(function(x){return '<div class="row"><div class="t"><b>'+esc(x.data)+'</b><span>'+esc(fn(x.funcao))+'</span></div>'+(x.status==='ESCALADO'?'<span class="pill ok">Escalado ✓</span>':x.status==='NAO ESCALADO'?'<span class="pill">Não escalado desta vez</span>':'<span class="pill wait">Aguardando</span> <button class="btn peq" data-des="'+esc(x.data)+'">Desistir</button>')+'</div>';}).join('')+'</div>';
+    h+='<div class="grupoT">Dias abertos</div><div class="lista">'+(r.escalaAbertos.length?r.escalaAbertos.map(function(d){return '<div class="card"><b>'+esc(d.dia)+', '+esc(d.data)+'</b><div class="chips" style="margin-top:8px">'+d.funcoes.map(function(f){return '<button class="chip" data-d="'+esc(d.data)+'" data-f="'+esc(f.funcao)+'">'+esc(fn(f.funcao))+(f.vagas?' <small style="opacity:.7">· '+f.vagas+(f.vagas>1?' vagas':' vaga')+'</small>':'')+'</button>';}).join('')+'</div></div>';}).join(''):'<div class="card sub">Nenhum dia aberto agora. Quando abrir, aparece aqui.</div>')+'</div></div>';
   }
   else if(t==='extras'){
     h=topo+'</div><div class="fCorpo"><div class="card"><div class="sub">Total que você já recebeu de extras no Pauvan</div><div class="grande pos">R$ '+esc(r.extrasTotal)+'</div></div><div class="lista">'+(r.extras.length?r.extras.map(function(x){return '<div class="row"><div class="t"><b>'+esc(x.data)+'</b><span>'+esc(fn(x.funcao))+'</span></div><b>'+(x.valor?'R$ '+esc(x.valor):'')+'</b></div>';}).join(''):'<div class="sub">Nenhum domingo trabalhado ainda.</div>')+'</div></div>';
