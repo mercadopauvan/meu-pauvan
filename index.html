@@ -464,11 +464,12 @@ function diaModal(f,d,fechado){
   var h='<h2>'+esc(primeiroNome(f.nome))+' · '+d.data+' ('+d.dia+')</h2><div class="sub">Jornada prevista: '+(d.prev!=='00:00'?d.prev:'folga')+' · trabalhado '+(d.trab||'00:00')+' · saldo '+d.saldo+'</div>';
   h+='<div class="grupoT">Batidas</div><div class="lista">'+(d.bats.length?d.bats.map(function(b){return '<div class="row"><div class="t"><b>'+b.hora+'</b><span>'+(b.hora.charAt(0)==='*'?'incluída à mão':'do relógio')+'</span></div>'+(fechado?'':'<button class="btn peq perigo" data-l="'+b.linha+'">Desconsiderar</button>')+'</div>';}).join(''):'<div class="sub">Nenhuma batida neste dia.</div>')+'</div>';
   if(!fechado)h+='<div class="linha"><label>Incluir batida (esqueceu de bater)<input type="time" id="dmHora"></label><label style="flex:2 1 200px">Motivo<input id="dmMot" placeholder="ex.: esqueceu de bater a saída"></label><button class="btn" id="dmAdd">Incluir</button></div>';
-  h+='<div class="grupoT">Lançamentos do dia</div><div class="lista">'+(d.lancs.length?d.lancs.map(function(l){return '<div class="row"><div class="t"><b>'+esc(l.tipo)+' · '+esc(l.periodo)+(l.horas?' '+esc(l.horas):'')+'</b><span>'+esc(l.motivo||'')+(l.anexo?' · <a href="'+esc(l.anexo)+'" target="_blank">ver anexo</a>':'')+'</span></div>'+(fechado?'':'<button class="btn peq perigo" data-id="'+l.id+'">Excluir</button>')+'</div>';}).join(''):'<div class="sub">Nenhum.</div>')+'</div>';
+  h+='<div class="grupoT">Lançamentos do dia</div><div class="lista">'+(d.lancs.length?d.lancs.map(function(l){return '<div class="row"><div class="t"><b>'+esc(l.tipo)+' · '+esc(l.periodo)+(l.horas?' '+esc(l.horas):'')+'</b><span>'+esc(l.motivo||'')+(l.anexo?' · <a href="'+esc(l.anexo)+'" target="_blank">ver anexo</a>':'')+'</span></div>'+(fechado?'':(l.tipo==='CORRECAO DE BATIDA'||!l.data?'':'<button class="btn peq" data-ed="'+l.id+'">Editar</button>')+'<button class="btn peq perigo" data-id="'+l.id+'">Excluir</button>')+'</div>';}).join(''):'<div class="sub">Nenhum.</div>')+'</div>';
   if(!fechado)h+='<button class="btn pri" id="dmLanc">Lançar algo neste dia</button>';
   modal(h,function(box){
     box.querySelectorAll('[data-l]').forEach(function(b){b.onclick=function(){var mot=prompt('Por que desconsiderar esta batida?','batida repetida');if(mot===null)return;api({acao:'pontoBatidaIgnorar',codigo:f.codigo,data:d.data,linha:b.dataset.l,motivo:mot}).then(function(r){if(!r.ok)throw r.erro;toast('Batida desconsiderada');fecharModal();abrir('espelho');}).catch(erro);};});
     box.querySelectorAll('[data-id]').forEach(function(b){b.onclick=function(){if(!confirm('Excluir este lançamento?'))return;api({acao:'pontoExcluirLanc',id:b.dataset.id}).then(function(r){if(!r.ok)throw r.erro;toast('Lançamento excluído');fecharModal();abrir('espelho');}).catch(erro);};});
+    box.querySelectorAll('[data-ed]').forEach(function(b){b.onclick=function(){var l=d.lancs.filter(function(x){return String(x.id)===b.dataset.ed;})[0];lancEditar({id:l.id,nome:f.nome,tipo:l.tipo,periodo:l.periodo,data:l.data,ate:l.ate,horas:l.horas,motivo:l.motivo,anexo:l.anexo},function(){abrir('espelho');});};});
     var a=$('dmAdd');if(a)a.onclick=function(){var hr=$('dmHora').value;if(!hr){toast('Informe a hora',true);return;}api({acao:'pontoBatidaManual',codigo:f.codigo,data:d.data,hora:hr,motivo:$('dmMot').value||'batida incluída pela gestão'}).then(function(r){if(!r.ok)throw r.erro;toast('Batida incluída');fecharModal();abrir('espelho');}).catch(erro);};
     var l=$('dmLanc');if(l)l.onclick=function(){fecharModal();S.lancPre={codigo:f.codigo,data:d.data};abrir('lanc');};
   });
@@ -507,6 +508,30 @@ function imprimir(mes,cod,incl){
 }
 
 // ----- LANÇAMENTOS -----
+// v135 (02/01/2027): editar lançamento sem excluir; o anexo fica o mesmo se não trocar a foto
+function lancEditar(x,depois){
+  function ops(l,v){return l.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>';}).join('');}
+  var per=x.periodo||'DIA INTEIRO';
+  var h='<h2>Editar lançamento</h2><div class="sub" style="margin-bottom:10px">'+esc(x.nome)+'</div><div style="display:flex;flex-direction:column;gap:12px">';
+  h+='<label>Tipo<select id="leTipo">'+ops(['FOLGA','FALTA','ATESTADO','DIA LIBERADO','FERIAS','FOLGA ACOUGUE','OUTRO'].map(function(t){return [t,TIPO_NOME[t]];}),x.tipo)+'</select></label>';
+  h+='<label>Período<select id="lePer">'+ops([['DIA INTEIRO','Dia inteiro'],['PARCIAL','Só algumas horas'],['ABONAR O QUE FALTAR','Abonar o que faltar']],per)+'</select></label>';
+  h+='<div class="linha"><label>Data<input type="date" id="leData" value="'+brISO(x.data)+'"></label><label>Até<input type="date" id="leAte" value="'+brISO(x.ate||x.data)+'"></label><label id="leHorasBox" class="'+(per==='PARCIAL'?'':'oculto')+'">Horas<input type="time" id="leHoras" value="'+esc(x.horas||'02:00')+'"></label></div><div class="sub" id="leDias"></div>';
+  h+='<label>Motivo / observação<input id="leMot" value="'+esc(x.motivo||'')+'"></label>';
+  h+='<label>'+(x.anexo?'Trocar o anexo (se não escolher nada, continua o atual)':'Anexo (opcional)')+'<input type="file" id="leFoto" accept="image/*,application/pdf"></label>'+(x.anexo?'<div class="sub"><a href="'+esc(x.anexo)+'" target="_blank">ver anexo atual</a></div>':'');
+  h+='<button class="btn pri" id="leOk">Salvar alteração</button></div>';
+  modal(h,function(){
+    function dias(){var a=$('leData').value,b=$('leAte').value||a,n=a?Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5)+1:0;$('leDias').textContent=n>0?n+(n>1?' dias seguidos':' dia'):'A data final é antes da inicial.';return n;}
+    $('leData').onchange=dias;$('leAte').onchange=dias;dias();
+    $('lePer').onchange=function(){$('leHorasBox').classList.toggle('oculto',this.value!=='PARCIAL');};
+    $('leOk').onclick=function(){
+      if(dias()<1){toast('Confira as datas',true);return;}
+      var b=this;b.disabled=true;
+      lerArquivo($('leFoto').files[0]).then(function(foto){
+        return api({acao:'pontoEditarLanc',id:x.id,lanc:{tipo:$('leTipo').value,periodo:$('lePer').value,data:isoBR($('leData').value),ate:isoBR($('leAte').value)||'',horas:$('leHoras').value,motivo:$('leMot').value,foto:foto}});
+      }).then(function(r){if(!r.ok)throw r.erro;toast(r.igual?'Nada mudou':'Alteração salva ✓');fecharModal();depois();}).catch(function(e){b.disabled=false;erro(e);});
+    };
+  });
+}
 function gLanc(){
   var pre=S.lancPre||{};S.lancPre=null;
   var mes=S.lancMes||(pre.data?brISO(pre.data).slice(0,7):mesAtual());
@@ -558,8 +583,11 @@ function gLanc(){
     api({acao:'pontoLancamentos',mes:$('lMes').value}).then(function(r){
       if(!r.ok)throw r.erro;
       var it=r.itens.filter(function(x){return !(x.tipo==='FOLGA'&&/Importado/.test(x.motivo)&&x.periodo==='DIA INTEIRO');});
-      $('lLista').innerHTML=it.length?'<div class="tw"><table><thead><tr><th>Data</th><th>Funcionário</th><th>Tipo</th><th>Período</th><th>Motivo</th><th>Por</th><th></th></tr></thead><tbody>'+it.map(function(x){return '<tr><td>'+x.data.slice(0,5)+(x.ate&&x.ate!==x.data?' a '+x.ate.slice(0,5):'')+'</td><td>'+esc(primeiroNome(x.nome))+'</td><td>'+esc(TIPO_NOME[x.tipo]||x.tipo)+'</td><td>'+esc(x.periodo)+(x.horas?' '+x.horas:'')+'</td><td style="white-space:normal;min-width:180px">'+esc(x.motivo)+(x.anexo?' · <a href="'+esc(x.anexo)+'" target="_blank">anexo</a>':'')+'</td><td class="sub">'+esc(x.por)+'</td><td>'+(r.fechado?'':'<button class="btn peq perigo" data-id="'+x.id+'">Excluir</button>')+'</td></tr>';}).join('')+'</tbody></table></div>':'<div class="card sub">Nada lançado neste mês.</div>';
+      $('lLista').innerHTML=it.length?'<div class="tw"><table><thead><tr><th>Data</th><th>Funcionário</th><th>Tipo</th><th>Período</th><th>Motivo</th><th>Por</th><th></th></tr></thead><tbody>'+it.map(function(x){return '<tr><td>'+x.data.slice(0,5)+(x.ate&&x.ate!==x.data?' a '+x.ate.slice(0,5):'')+'</td><td>'+esc(primeiroNome(x.nome))+'</td><td>'+esc(TIPO_NOME[x.tipo]||x.tipo)+'</td><td>'+esc(x.periodo)+(x.horas?' '+x.horas:'')+'</td><td style="white-space:normal;min-width:180px">'+esc(x.motivo)+(x.anexo?' · <a href="'+esc(x.anexo)+'" target="_blank">anexo</a>':'')+'</td><td class="sub">'+esc(x.por)+(x.historico?'<br><button class="btn peq" data-hi="'+x.id+'">editado</button>':'')+'</td><td>'+(r.fechado?'':'<div style="display:flex;gap:6px">'+(x.tipo==='CORRECAO DE BATIDA'?'':'<button class="btn peq" data-ed="'+x.id+'">Editar</button>')+'<button class="btn peq perigo" data-id="'+x.id+'">Excluir</button></div>')+'</td></tr>';}).join('')+'</tbody></table></div>':'<div class="card sub">Nada lançado neste mês.</div>';
       $('lLista').querySelectorAll('[data-id]').forEach(function(b){b.onclick=function(){if(!confirm('Excluir este lançamento?'))return;api({acao:'pontoExcluirLanc',id:b.dataset.id}).then(function(r){if(!r.ok)throw r.erro;toast('Excluído');lista();}).catch(erro);};});
+      function acha(id){return it.filter(function(x){return String(x.id)===String(id);})[0];}
+      $('lLista').querySelectorAll('[data-ed]').forEach(function(b){b.onclick=function(){lancEditar(acha(b.dataset.ed),lista);};});
+      $('lLista').querySelectorAll('[data-hi]').forEach(function(b){b.onclick=function(){modal('<h2>O que foi editado</h2><div class="lista">'+acha(b.dataset.hi).historico.split(' || ').map(function(t){return '<div class="row"><div class="t"><span style="white-space:normal;overflow-wrap:anywhere">'+esc(t)+'</span></div></div>';}).join('')+'</div>');};});
     }).catch(erro);
   }
   lista();
